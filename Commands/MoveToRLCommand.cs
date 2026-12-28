@@ -62,14 +62,11 @@ namespace LandArchTools.Commands
                     moveVector = new Vector3d(0, 0, rl - currentPoint.Z);
                 }
 
+                // Transform also moves blocks, which cannot be edited through their geometry
+                Transform xform = Transform.Translation(moveVector);
                 foreach (var objRef in go.Objects())
                 {
-                    var obj = objRef.Object();
-                    if (obj != null)
-                    {
-                        obj.Geometry.Translate(moveVector);
-                        obj.CommitChanges();
-                    }
+                    doc.Objects.Transform(objRef, xform, true);
                 }
 
                 doc.Views.Redraw();

@@ -6,8 +6,6 @@ using Rhino.Commands;
 using Rhino.DocObjects;
 using Rhino.Geometry;
 using Rhino.Input;
-using LandArchTools.Utilities;
-using System.Runtime.InteropServices;
 
 namespace LandArchTools.Commands
 {
@@ -37,8 +35,7 @@ namespace LandArchTools.Commands
                 );
                 if (rs != Result.Success)
                 {
-                    RhinoApp.WriteLine("Failed to get user options");
-                    return Result.Failure;
+                    return rs;
                 }
 
                 // Turn redraw off for performance
@@ -52,207 +49,111 @@ namespace LandArchTools.Commands
                     return Result.Failure;
                 }
 
-                // Get mesh info
-                getMeshInfo(
-                    out Point3d[][] verts,
-                    out double totalArea,
-                    out int totalFaces,
-                    mesh,
-                    doc
-                );
-
                 // scatter points onto mesh
-                scatterPointsOnMesh(verts, totalArea, numBlocks, out Point3d[] points, doc);
+                Random rand = new Random();
+                Point3d[] points = scatterPointsOnMesh(mesh, numBlocks, rand);
+                if (points.Length == 0)
+                {
+                    RhinoApp.WriteLine("Surface has no area to scatter on");
+                    return Result.Failure;
+                }
 
-                // Move blocks to points
-                moveBlockstoPoints(points, blocks, rotation, scale, doc);
+                // Add blocks at points
+                addBlocksAtPoints(points, blocks, rotation, scale, rand, doc);
 
-                // Turn Redraw back on
-                doc.Views.RedrawEnabled = true;
-                // Close script
-                doc.Views.Redraw();
+                RhinoApp.WriteLine($"Scattered {points.Length} blocks");
                 return Result.Success;
             }
-            catch
+            catch (Exception ex)
             {
-                RhinoApp.WriteLine("Failed to execute");
-                doc.Views.RedrawEnabled = true;
+                RhinoApp.WriteLine($"Failed to execute: {ex.Message}");
                 return Result.Failure;
             }
+            finally
+            {
+                doc.Views.RedrawEnabled = true;
+                doc.Views.Redraw();
+            }
         }
 
         /// <summary>
-        /// Move blocks to points
+        /// Add a block instance at each point, sharing the points evenly between the chosen blocks
         /// </summary>
-        /// <exception cref="NotImplementedException"></exception>
-        private static void moveBlockstoPoints(Point3d[] points, ObjRef[] blocks, bool rotation, double scale, RhinoDoc doc)
+        private static void addBlocksAtPoints(Point3d[] points, ObjRef[] blocks, bool rotation, double scale, Random rand, RhinoDoc doc)
         {
-            // Shuffle points to randomize placement, chunk points into sub lists for each block
-            Random rand = new Random();
-            // print points to rhino console
-            RhinoApp.WriteLine("Points: " + points.Length);
-            points = points.OrderBy(x => rand.Next()).ToArray();
-            int pointDivision = points.Length / blocks.Length;
-            var genList = listHelper.ChunkBy(points.ToList(), pointDivision);
-            int blockIndex = 0;
+            int[] definitions = blocks
+                .Select(b => b.Object())
+                .OfType<InstanceObject>()
+                .Select(b => b.InstanceDefinition.Index)
+                .ToArray();
 
-            foreach (var pts in genList)
+            // Points are in random order, so taking blocks in turn randomizes placement
+            for (int i = 0; i < points.Length; i++)
             {
-                var block = blocks[blockIndex].Object() as InstanceObject;
+                var transform = Transform.Translation(points[i] - Point3d.Origin);
 
-                foreach (var pt in pts)
+                // if user wants rotation add that to the transform
+                if (rotation)
                 {
-                    // Create a vector from the block insertion point to the point on the mesh
-                    Vector3d vec = pt - new Point3d(0,0,0);
-
-                    // Create new block instance and move to point
-                    var blockI = block.InstanceDefinition.Index;
-                    var transform = Transform.Translation(vec);
-
-                    // if user wants rotation add that to the transform
-                    if (rotation == true)
-                    {
-                        var randRot = rand.Next(0, 360);
-                        var rot = Transform.Rotation(randRot, new Point3d(0, 0, 0));
-                        transform = transform * rot;
-                    }
-
-                    // if user wants random scaling add that to the transform
-                    if (scale != 0)
-                    {
-                        var randScale = rand.NextDouble() * scale;
-                        var scaleT = Transform.Scale(new Point3d(0, 0, 0), randScale);
-                        transform = transform * scaleT;
-                    }
-
-
-                    doc.Objects.AddInstanceObject(blockI, transform);
+                    double angle = rand.NextDouble() * 2 * Math.PI;
+                    transform = transform * Transform.Rotation(angle, Point3d.Origin);
                 }
 
-                blockIndex++;
+                // if user wants random scaling add that to the transform
+                if (scale != 0)
+                {
+                    var randScale = rand.NextDouble() * scale;
+                    transform = transform * Transform.Scale(Point3d.Origin, randScale);
+                }
+
+                doc.Objects.AddInstanceObject(definitions[i % definitions.Length], transform);
             }
-
-
-
         }
 
         /// <summary>
-        /// Scatter points onto mesh
+        /// Get random points spread evenly over the area of a triangulated mesh
         /// </summary>
-        /// <param name="verts"></param>
-        private static void scatterPointsOnMesh(
-            Point3d[][] verts,
-            double totalArea,
-            int scatterNum,
-            out Point3d[] points,
-            RhinoDoc doc
-        )
+        private static Point3d[] scatterPointsOnMesh(Mesh mesh, int count, Random rand)
         {
-           
-            // empty point list
-            var pointList = new Point3d[0];
-
-            double pointBucket = 0.0;
-            foreach (var i in verts)
+            // Running total of area, so that a random area picks a triangle in proportion to its size
+            var cumulativeArea = new double[mesh.Faces.Count];
+            double totalArea = 0;
+            for (int i = 0; i < cumulativeArea.Length; i++)
             {
-                // Get area of each triangle in the mesh
-                Point3d a = i[0];
-                Point3d b = i[1];
-                Point3d c = i[2];
-
-                double dist1 = (a - b).Length;
-                double dist2 = (b - c).Length;
-                double dist3 = (c - a).Length;
-
-                var s = (dist1 + dist2 + dist3) / 2;
-                var tArea = Math.Sqrt(s * (s - dist1) * (s - dist2) * (s - dist3));
-
-                // get number of points to allocate per unit of area then get triangle area and assign appropriate amount of points to that triangle
-                double numPointsPerUnit = (double)(totalArea / scatterNum);
-                double ptAllocation = (double)(tArea / numPointsPerUnit);
-                pointBucket += ptAllocation;
-
-                // if the triangle area is too small add to culmulative area and add points to the next triangle
-                if (pointBucket < 1)
-                {
-                    continue;
-                }
-                else
-                {
-                    ptAllocation += pointBucket;
-                    pointBucket = 0;
-                }
-
-                // create vectors for each point
-                Vector3d ac = new Vector3d(c - a);
-                Vector3d ab = new Vector3d(b - a);
-                Vector3d originVector = new Vector3d(a - new Point3d(0, 0, 0));
-
-                for (int j = 0; j < ptAllocation; j++)
-                {
-                    // generate random number between 0 and 1
-                    Random rand = new Random();
-                    double rand1 = rand.NextDouble();
-                    double rand2 = rand.NextDouble();
-
-                    // create random points inside the triangle in 2d space
-                    Vector3d p;
-                    if (rand1 + rand2 < 1)
-                    {
-                        p = rand1 * ac + rand2 * ab;
-                    }
-                    else
-                    {
-                        p = (1 - rand1) * ac + (1 - rand2) * ab;
-                    }
-
-                    // tranform 2d points to 3d space
-                    var point = new Point3d(p + originVector);
-                    // add point to doc
-                    doc.Objects.AddPoint(point);
-
-                    pointList = pointList.Append(point).ToArray();
-
-                }
+                getTriangle(mesh, i, out Point3d a, out Vector3d ab, out Vector3d ac);
+                totalArea += Vector3d.CrossProduct(ab, ac).Length / 2;
+                cumulativeArea[i] = totalArea;
             }
+            if (totalArea <= 0)
+                return new Point3d[0];
 
-            points = pointList;
-            RhinoApp.WriteLine("Points: " + pointList.Length);
+            var points = new Point3d[count];
+            for (int i = 0; i < count; i++)
+            {
+                int face = Array.BinarySearch(cumulativeArea, rand.NextDouble() * totalArea);
+                if (face < 0)
+                    face = Math.Min(~face, cumulativeArea.Length - 1);
+                getTriangle(mesh, face, out Point3d a, out Vector3d ab, out Vector3d ac);
+
+                // random point in the parallelogram, flipped back if outside the triangle
+                double rand1 = rand.NextDouble();
+                double rand2 = rand.NextDouble();
+                if (rand1 + rand2 > 1)
+                {
+                    rand1 = 1 - rand1;
+                    rand2 = 1 - rand2;
+                }
+                points[i] = a + rand1 * ab + rand2 * ac;
+            }
+            return points;
         }
 
-        /// <summary>
-        /// Get properties of the passed in mesh
-        /// </summary>
-        /// <param name="points"></param>
-        /// <param name="totalArea"></param>
-        /// <param name="totalFaces"></param>
-        /// <param name="mesh"></param>
-        private static void getMeshInfo(
-            out Point3d[][] points,
-            out double totalArea,
-            out int totalFaces,
-            Rhino.Geometry.Mesh mesh,
-            RhinoDoc doc
-        )
+        private static void getTriangle(Mesh mesh, int face, out Point3d a, out Vector3d ab, out Vector3d ac)
         {
-            int faceCount = mesh.Faces.Count;
-            List<Point3d[]> pointsList = new List<Point3d[]>();
-            for (int i = 0; i < faceCount; i++)
-            {
-                mesh.Faces.GetFaceVertices(
-                    i,
-                    out Point3f a,
-                    out Point3f b,
-                    out Point3f c,
-                    out Point3f d
-                );
-                Point3d[] faceVerts = new Point3d[] { a, b, c };
-                pointsList.Add(faceVerts);
-            }
-
-            totalArea = AreaMassProperties.Compute(mesh).Area;
-            totalFaces = mesh.Faces.Count;
-            points = pointsList.ToArray();
+            MeshFace meshFace = mesh.Faces[face];
+            a = mesh.Vertices.Point3dAt(meshFace.A);
+            ab = mesh.Vertices.Point3dAt(meshFace.B) - a;
+            ac = mesh.Vertices.Point3dAt(meshFace.C) - a;
         }
 
         /// <summary>
@@ -269,10 +170,8 @@ namespace LandArchTools.Commands
 
             if (isMesh == true)
             {
-                // if mesh convert to lower poly mesh or remain same if already low poly
-                // this is done so the density of scatter is consistent
-                mesh = surface.Object().Geometry as Mesh;
-                mesh.Reduce(1000, true, 1, true);
+                // work on a copy so the mesh in the model is not changed
+                mesh = ((Mesh)surface.Object().Geometry).DuplicateMesh();
                 mesh.Faces.ConvertQuadsToTriangles();
             }
             else

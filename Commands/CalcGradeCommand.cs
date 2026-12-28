@@ -104,14 +104,20 @@ namespace LandArchTools.Commands
         private string CalculateGradeText(Point3d pt1, Point3d pt2, double scale, bool imperial)
         {
             double rise = Math.Abs(pt1.Z - pt2.Z) * scale;
-            double run = pt1.DistanceTo(pt2) * scale;
-            // Calculate the rise and run in percentage and ratio, catch divide by zero
-            double rGrade = rise != 0 ? run / rise : 0;
-            double pGrade = rGrade != 0 ? 1 / rGrade * 100 : 0;
+            // Run is the horizontal distance
+            double run = new Vector3d(pt2.X - pt1.X, pt2.Y - pt1.Y, 0).Length * scale;
+            // Level and vertical lines have no meaningful ratio
+            if (rise <= RhinoMath.ZeroTolerance)
+                return "0% Grade";
+            if (run <= RhinoMath.ZeroTolerance)
+                return "Vertical";
+
+            double rGrade = run / rise;
+            double pGrade = rise / run * 100;
 
             return imperial
-                ? $"{Math.Abs(Math.Round(pGrade, 0))}% Grade"
-                : $"1:{Math.Abs(Math.Round(rGrade, 0))} / {Math.Abs(Math.Round(pGrade, 0))}% Grade";
+                ? $"{Math.Round(pGrade, 2)}% Grade"
+                : $"1:{Math.Round(rGrade, 2)} / {Math.Round(pGrade, 2)}% Grade";
         }
 
         // Calculate and display the grade in the RhinoDoc

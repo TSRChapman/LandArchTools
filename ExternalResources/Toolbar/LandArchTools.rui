@@ -179,18 +179,6 @@
       </button_text>
       <script>! _RandomDrop</script>
     </macro_item>
-    <macro_item guid="161b2a13-4700-4945-9dae-25c70928152b" bitmap_id="bd3a0457-e280-44b4-95ec-68bf6d152c4f">
-      <text>
-        <locale_1033>Macro</locale_1033>
-      </text>
-      <tooltip>
-        <locale_1033>Draw Aus DDA standard ramps</locale_1033>
-      </tooltip>
-      <button_text>
-        <locale_1033>Draw Aus DDA standard ramps</locale_1033>
-      </button_text>
-      <script>! _DrawDDARamp</script>
-    </macro_item>
     <macro_item guid="4055eaa6-4427-427c-b6a5-e6cdbac914c2" bitmap_id="4bec978a-dd98-4658-b848-0f810eefd6bf">
       <text>
         <locale_1033>Macro 05</locale_1033>
@@ -359,18 +347,6 @@
       </button_text>
       <script>! _GetCoordinate</script>
     </macro_item>
-    <macro_item guid="05291655-fced-47a7-a765-dc4637a8e6f2" bitmap_id="e665d72d-4470-43f1-9a74-a7f1a96e66ba">
-      <text>
-        <locale_1033>Macro 21</locale_1033>
-      </text>
-      <tooltip>
-        <locale_1033>Stair Generator</locale_1033>
-      </tooltip>
-      <button_text>
-        <locale_1033>Stair Generator</locale_1033>
-      </button_text>
-      <script>! _StairGen</script>
-    </macro_item>
     <macro_item guid="6beb1246-fc82-4dfc-bb54-1188098f1029" bitmap_id="0c6dcc76-9701-40e5-a9cb-b791cf15160c">
       <text>
         <locale_1033>Macro 22</locale_1033>
@@ -430,18 +406,6 @@
         <locale_1033>Select all objects on the objects layer</locale_1033>
       </button_text>
       <script>! _SelectObjsOnLayer</script>
-    </macro_item>
-    <macro_item guid="9a1b07b4-c74a-4bf0-8534-b468a213d153" bitmap_id="0e392854-5e4e-4ab0-a6ec-39fcb224bbfb">
-      <text>
-        <locale_1033>Macro 28</locale_1033>
-      </text>
-      <tooltip>
-        <locale_1033>Generate TGSI Blocks</locale_1033>
-      </tooltip>
-      <button_text>
-        <locale_1033>TGSI</locale_1033>
-      </button_text>
-      <script>!_DrawTGSI</script>
     </macro_item>
     <macro_item guid="a4293074-a2bd-46da-9542-ff76b989b952" bitmap_id="6bb137bd-937f-4c4b-b179-19552bffe559">
       <text>

@@ -42,45 +42,24 @@ namespace LandArchTools.Commands
                 var obj = objRef.Object();
                 var layer = obj.Attributes.LayerIndex;
 
-                // Get all objects on the same layer
-                var objectsOnLayer = doc.Objects
-                    .FindByLayer(doc.Layers[layer])
-                    .Select(o => o.Id)
-                    .ToList();
-
-                // Get all objects in the document
-                var allObjects = doc.Objects
+                // Lock all unlocked objects except those on the selected layer
+                var objectsToLock = doc.Objects
                     .GetObjectList(new ObjectEnumeratorSettings
                     {
-                        IncludeLights = false,
+                        IncludeLights = true,
                         IncludeGrips = false,
                         ReferenceObjects = false,
                         NormalObjects = true,
                         LockedObjects = false
                     })
+                    .Where(o => o.Attributes.LayerIndex != layer)
                     .Select(o => o.Id)
                     .ToList();
 
-                // Get objects to be locked (all objects except those on the selected layer)
-                var objectsToLock = allObjects
-                    .Except(objectsOnLayer)
-                    .ToList();
-
-                // Create a temporary group
-                var groupName = Guid.NewGuid().ToString();
-                var groupIndex = doc.Groups.Add(groupName);
-
-                // Add objects to group
                 foreach (var id in objectsToLock)
                 {
-                    doc.Groups.AddToGroup(groupIndex, id);
+                    doc.Objects.Lock(id, true);
                 }
-
-                // Lock the group
-                doc.Groups.Lock(groupIndex);
-
-                // Delete the group (objects remain locked)
-                doc.Groups.Delete(groupIndex);
 
                 // Enable redraw and update display
                 doc.Views.RedrawEnabled = true;

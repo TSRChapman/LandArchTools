@@ -38,10 +38,16 @@ namespace LandArchTools.Commands
 
                 var hiddenObjects = doc.Objects.GetObjectList(settings);
 
-                // Show all hidden objects
+                // Only show what IsolateObjLayer hid. This is not saved with the file, so
+                // show everything if it has not been run since the file was opened.
+                bool isolated = IsolateLayerCommand.HiddenByIsolate.TryGetValue(doc.RuntimeSerialNumber, out var hiddenIds);
+                IsolateLayerCommand.HiddenByIsolate.Remove(doc.RuntimeSerialNumber);
+                if (!isolated)
+                    RhinoApp.WriteLine("No isolated layers recorded for this session, showing all hidden objects");
+
                 foreach (var obj in hiddenObjects)
                 {
-                    if (obj.IsHidden)
+                    if (obj.IsHidden && (!isolated || hiddenIds.Contains(obj.Id)))
                     {
                         doc.Objects.Show(obj, true);
                     }

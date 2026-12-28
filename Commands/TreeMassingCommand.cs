@@ -41,21 +41,37 @@ namespace LandArchTools.Commands
         {
             try
             {
+                // Get scale factor based on unit system
+                double scaleFactor = GetScaleFactor(doc);
+                if (scaleFactor == 0)
+                {
+                    RhinoApp.WriteLine("This tool can only be used in mm, cm or m model units");
+                    return Result.Failure;
+                }
+
                 // Get user inputs
                 double litre = 400;
-                RhinoGet.GetNumber("Enter the root ball litres, max 2000 Litres", true, ref litre, 0, 2000);
-       
+                var rc = RhinoGet.GetNumber("Enter the root ball litres, max 2000 Litres", true, ref litre, 0, 2000);
+                if (rc != Result.Success && rc != Result.Nothing)
+                    return rc;
+
                 double soilDepth = 0.8;
-                RhinoGet.GetNumber("Enter the soil depth available in m", true, ref soilDepth, 0.1, 10);
-                
+                rc = RhinoGet.GetNumber("Enter the soil depth available in m", true, ref soilDepth, 0.1, 10);
+                if (rc != Result.Success && rc != Result.Nothing)
+                    return rc;
+
                 double matureHeight = 5.0;
-                RhinoGet.GetNumber("Enter the mature tree height in m", true, ref matureHeight, 0.1, 100);
-                
+                rc = RhinoGet.GetNumber("Enter the mature tree height in m", true, ref matureHeight, 0.1, 100);
+                if (rc != Result.Success && rc != Result.Nothing)
+                    return rc;
+
                 double dbh = 0;
-                RhinoGet.GetNumber("Enter the DBH at maturity in m, if unknown hit Enter", false, ref dbh);
+                rc = RhinoGet.GetNumber("Enter the DBH at maturity in m, if unknown hit Enter", true, ref dbh, 0, 10);
+                if (rc != Result.Success && rc != Result.Nothing)
+                    return rc;
 
                 Point3d userPt;
-                var rc = RhinoGet.GetPoint(
+                rc = RhinoGet.GetPoint(
                     "Pick a point to place rootball",
                     false,
                     out userPt
@@ -66,21 +82,13 @@ namespace LandArchTools.Commands
                 // Disable redraw for performance
                 doc.Views.RedrawEnabled = false;
 
-                // Get scale factor based on unit system
-                double scaleFactor = GetScaleFactor(doc);
-                if (scaleFactor == 0)
-                {
-                    RhinoApp.WriteLine("This tool can only be used in mm, cm or m model units");
-                    return Result.Failure;
-                }
-
                 // Calculate soil requirements
                 if (dbh == 0)
                 {
-                    dbh = ((matureHeight / 100) * 4) * 1000; // Gives a DBH in mm
+                    dbh = (matureHeight / 100) * 4; // Estimated DBH in m
                 }
 
-                double reqSoil = (matureHeight * dbh) / 100; // Required soil volume in m³
+                double reqSoil = (matureHeight * dbh * 1000) / 100; // Required soil volume in m³
                 double reqSoilRadius = Math.Sqrt(reqSoil / (Math.PI * soilDepth));
 
                 // Create soil cylinder
@@ -88,8 +96,7 @@ namespace LandArchTools.Commands
                     new Circle(userPt, reqSoilRadius * scaleFactor),
                     soilDepth * scaleFactor);
                 var soilBrep = soilCylinder.ToBrep(true, true);
-                var soilId = doc.Objects.AddBrep(soilBrep);
-                doc.Objects.FindId(soilId).Attributes.ObjectColor = Color.FromArgb(150, 75, 0);
+                doc.Objects.AddBrep(soilBrep, ColorAttributes(150, 75, 0));
 
                 // Get closest matching pot size
                 int litreMatch = GetClosestPotSize((int)litre);
@@ -102,8 +109,7 @@ namespace LandArchTools.Commands
                     new Circle(rootballPt, (dia / 2) * scaleFactor),
                     height * scaleFactor);
                 var rootballBrep = rootballCyl.ToBrep(true, true);
-                var rootballId = doc.Objects.AddBrep(rootballBrep);
-                doc.Objects.FindId(rootballId).Attributes.ObjectColor = Color.FromArgb(0, 128, 0);
+                doc.Objects.AddBrep(rootballBrep, ColorAttributes(0, 128, 0));
 
                 // Create tree trunk and canopy
                 double calliper = PotDict[litreMatch][2];
@@ -112,21 +118,19 @@ namespace LandArchTools.Commands
 
                 var trunkPt = rootballPt + new Vector3d(0, 0, height * scaleFactor);
                 var trunkCyl = new Cylinder(
-                    new Circle(trunkPt, calliper * scaleFactor),
+                    new Circle(trunkPt, (calliper / 2) * scaleFactor),
                     treeHeight * scaleFactor);
                 var trunkBrep = trunkCyl.ToBrep(true, true);
-                var trunkId = doc.Objects.AddBrep(trunkBrep);
-                doc.Objects.FindId(trunkId).Attributes.ObjectColor = Color.FromArgb(101, 67, 33);
+                doc.Objects.AddBrep(trunkBrep, ColorAttributes(101, 67, 33));
 
                 var canopyCenter = trunkPt + new Vector3d(0, 0, treeHeight * scaleFactor - (spread / 2) * scaleFactor);
                 var canopySphere = new Sphere(canopyCenter, (spread / 2) * scaleFactor);
                 var canopyBrep = canopySphere.ToBrep();
-                var canopyId = doc.Objects.AddBrep(canopyBrep);
-                doc.Objects.FindId(canopyId).Attributes.ObjectColor = Color.FromArgb(33, 101, 67);
+                doc.Objects.AddBrep(canopyBrep, ColorAttributes(33, 101, 67));
 
                 // Add text annotations
                 var text1 = $"Rootball Height = {height * scaleFactor}, Diameter = {dia * scaleFactor}";
-                var text2 = $"Soil Volume Requirement = {reqSoil} m³";
+                var text2 = $"Soil Volume Requirement = {Math.Round(reqSoil, 2)} m³";
 
                 var textDot1 = new TextDot(text1, userPt);
                 var textDot2 = new TextDot(text2, new Point3d(userPt.X, userPt.Y - 0.2 * scaleFactor, userPt.Z));
@@ -134,18 +138,27 @@ namespace LandArchTools.Commands
                 doc.Objects.AddTextDot(textDot1);
                 doc.Objects.AddTextDot(textDot2);
 
-                // Re-enable redraw
-                doc.Views.RedrawEnabled = true;
-                doc.Views.Redraw();
-
                 return Result.Success;
             }
             catch (Exception ex)
             {
                 RhinoApp.WriteLine($"Failed to execute: {ex.Message}");
-                doc.Views.RedrawEnabled = true;
                 return Result.Failure;
             }
+            finally
+            {
+                doc.Views.RedrawEnabled = true;
+                doc.Views.Redraw();
+            }
+        }
+
+        private static ObjectAttributes ColorAttributes(int red, int green, int blue)
+        {
+            return new ObjectAttributes
+            {
+                ColorSource = ObjectColorSource.ColorFromObject,
+                ObjectColor = Color.FromArgb(red, green, blue)
+            };
         }
 
         private static double GetScaleFactor(RhinoDoc doc)

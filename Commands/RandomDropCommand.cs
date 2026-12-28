@@ -24,7 +24,7 @@ namespace LandArchTools.Commands
         {
             try
             {
-                var rc = RhinoGet.GetMultipleObjects("Pick blocks to rotate randomly", false, ObjectType.InstanceReference, out ObjRef[] objRefs);
+                var rc = RhinoGet.GetMultipleObjects("Pick blocks to drop randomly", false, ObjectType.InstanceReference, out ObjRef[] objRefs);
                 if (rc != Result.Success || objRefs.Length == 0)
                     return rc;  
 

@@ -35,8 +35,8 @@ namespace LandArchTools.Commands
                     return go.CommandResult();
 
                 // Get offset direction
-                bool inward = false;
-                var rc = RhinoGet.GetBool("Offset Direction", true,"Inward","Outward", ref inward);
+                bool outward = false;
+                var rc = RhinoGet.GetBool("Offset Direction", true, "Inward", "Outward", ref outward);
                 if (rc != Result.Success)
                     return rc;
 
@@ -45,42 +45,60 @@ namespace LandArchTools.Commands
                 rc = RhinoGet.GetNumber("Distance to Offset", true, ref distance);
                 if (rc != Result.Success)
                     return rc;
+                distance = Math.Abs(distance);
+                if (distance <= doc.ModelAbsoluteTolerance)
+                {
+                    RhinoApp.WriteLine("Offset distance is too small");
+                    return Result.Failure;
+                }
 
                 doc.Views.RedrawEnabled = false;
 
+                int skipped = 0;
+                int failed = 0;
                 foreach (var obj in go.Objects())
                 {
                     var curve = obj.Curve();
-                    if (curve != null && curve.IsClosed)
+                    if (curve == null || !curve.IsClosed)
                     {
-                        Point3d offsetPoint;
-                        if (!inward)
-                        {
-                            // Use curve centroid for inward offset
-                            var areaMassProps = AreaMassProperties.Compute(curve);
-                            if (areaMassProps == null) continue;
-                            offsetPoint = areaMassProps.Centroid;
-                        }
-                        else
-                        {
-                            // Use far point for outward offset
-                            offsetPoint = new Point3d(1000000, 1000000, 1000000);
-                        }
-
-                        var offsetCurve = curve.Offset(
-                            offsetPoint,
-                            Vector3d.ZAxis,
-                            distance,
-                            doc.ModelAbsoluteTolerance,
-                            CurveOffsetCornerStyle.Sharp
-                        );
-
-                        if (offsetCurve != null)
-                        {
-                            doc.Objects.AddCurve(offsetCurve[0]);
-                        }
+                        skipped++;
+                        continue;
                     }
+
+                    // Offset in the plane of the curve, or in plan if it is not planar
+                    if (!curve.TryGetPlane(out Plane plane, doc.ModelAbsoluteTolerance))
+                        plane = new Plane(curve.PointAtStart, Vector3d.ZAxis);
+
+                    // A positive offset is outward on a counter clockwise curve
+                    var orientation = curve.ClosedCurveOrientation(plane);
+                    if (orientation == CurveOrientation.Undefined)
+                    {
+                        failed++;
+                        continue;
+                    }
+                    bool positive = outward == (orientation == CurveOrientation.CounterClockwise);
+
+                    var offsetCurves = curve.Offset(
+                        plane,
+                        positive ? distance : -distance,
+                        doc.ModelAbsoluteTolerance,
+                        CurveOffsetCornerStyle.Sharp
+                    );
+                    if (offsetCurves == null || offsetCurves.Length == 0)
+                    {
+                        failed++;
+                        continue;
+                    }
+
+                    // An offset can split into several curves
+                    foreach (var offsetCurve in offsetCurves)
+                        doc.Objects.AddCurve(offsetCurve);
                 }
+
+                if (skipped > 0)
+                    RhinoApp.WriteLine($"Skipped {skipped} open curves");
+                if (failed > 0)
+                    RhinoApp.WriteLine($"{failed} curves could not be offset by this distance");
 
                 doc.Views.RedrawEnabled = true;
                 doc.Views.Redraw();

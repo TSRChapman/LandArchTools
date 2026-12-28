@@ -64,8 +64,10 @@ namespace LandArchTools.Commands
                 // Sort the layer list
                 layerList.Sort();
 
-                // Create parent layer
-                var parentLayerIndex = doc.Layers.Add("LANDSCAPE", Color.Black);
+                // Create parent layer, or use the existing one
+                var parentLayerIndex = doc.Layers.FindByFullPath("LANDSCAPE", RhinoMath.UnsetIntIndex);
+                if (parentLayerIndex == RhinoMath.UnsetIntIndex)
+                    parentLayerIndex = doc.Layers.Add("LANDSCAPE", Color.Black);
                 var parentLayer = doc.Layers[parentLayerIndex];
 
                 // Create random number generator
@@ -74,6 +76,10 @@ namespace LandArchTools.Commands
                 // Add each layer as a child of the LANDSCAPE layer
                 foreach (var layerName in layerList)
                 {
+                    // Keep layers that already exist
+                    if (doc.Layers.FindByFullPath($"LANDSCAPE::{layerName}", RhinoMath.UnsetIntIndex) != RhinoMath.UnsetIntIndex)
+                        continue;
+
                     // Generate random color
                     var randomColor = Color.FromArgb(
                         random.Next(256),

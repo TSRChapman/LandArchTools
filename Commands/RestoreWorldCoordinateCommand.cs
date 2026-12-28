@@ -1,5 +1,6 @@
 ﻿using System;
-using System.Linq;
+using System.Globalization;
+using LandArchTools.Utilities;
 using Rhino;
 using Rhino.Commands;
 using Rhino.DocObjects;
@@ -24,107 +25,79 @@ namespace LandArchTools.Commands
         {
             try
             {
-                
-
-                // Find origin text by name
-                RhinoObject originText;
-                if (!FindObjectByName(doc, "_ORIGIN_TEXT_", out originText))
+                RhinoObject marker = originHelper.FindMarker(doc);
+                if (marker == null)
                 {
-                    RhinoApp.WriteLine("Origin text not found. Has TruncateWorldCoordinate been run?");
+                    RhinoApp.WriteLine("Origin marker not found. Has TruncateWorldCoordinate been run?");
                     return Result.Failure;
                 }
 
-                // Parse coordinates from text
-                if (!TryParseCoordinates(originText.Attributes, out double easting, out double northing))
+                // Parse coordinates from marker
+                if (!TryParseCoordinate(marker.Attributes.GetUserString("E"), out double easting)
+                    || !TryParseCoordinate(marker.Attributes.GetUserString("N"), out double northing))
                 {
-                    RhinoApp.WriteLine("Failed to parse coordinates from origin text");
+                    RhinoApp.WriteLine("Failed to parse coordinates from origin marker");
                     return Result.Failure;
                 }
 
-                // Find origin point and create vector
-                RhinoObject originPoint;
-                if (!FindObjectByName(doc, "_ORIGIN_POINT_", out originPoint))
-                {
-                    RhinoApp.WriteLine("Origin point not found");
-                    return Result.Failure;
-                }
-
-                Point3d orPoint = new Point3d(easting, northing, 0);
-                Point3d point = originPoint.Geometry.GetBoundingBox(true).Center;
-                Vector3d vector = orPoint - point;
+                doc.Views.RedrawEnabled = false;
 
                 // Move all objects back to original position
-                var allObjects = doc.Objects.GetObjectList(new ObjectEnumeratorSettings());
-                foreach (var obj in allObjects)
+                Point3d markerPoint = marker.Geometry is TextDot dot
+                    ? dot.Point
+                    : marker.Geometry.GetBoundingBox(true).Center;
+                var vector = new Vector3d(easting - markerPoint.X, northing - markerPoint.Y, 0);
+
+                // Files truncated by an older version can have objects that were left at world
+                // coordinates, only move those that are closer to the marker
+                Func<RhinoObject, bool> filter = null;
+                if (marker.Attributes.GetUserString(originHelper.MovedAllKey) == null)
                 {
-                    obj.Geometry.Translate(vector);
-                    obj.CommitChanges();
+                    Point3d worldPoint = markerPoint + vector;
+                    filter = obj =>
+                    {
+                        Point3d center = obj.Geometry.GetBoundingBox(true).Center;
+                        return center.DistanceTo(markerPoint) < center.DistanceTo(worldPoint);
+                    };
                 }
 
-                // Handle layer cleanup
-                Layer originLayer = doc.Layers.FindName("_ORIGIN_");
+                int failed = originHelper.MoveAll(doc, vector, filter);
+                if (failed > 0)
+                    RhinoApp.WriteLine($"Warning: {failed} objects could not be moved");
+
+                // Delete origin layer and its objects, the current layer cannot be deleted
+                Layer originLayer = doc.Layers.FindName(originHelper.LayerName);
                 if (originLayer != null)
                 {
-                    bool isCurrentLayer = doc.Layers.CurrentLayer == originLayer;
-
-                    if (isCurrentLayer)
+                    if (doc.Layers.CurrentLayerIndex == originLayer.Index)
                     {
-                        // Find or create Default layer
-                        Layer defaultLayer = doc.Layers.FindName("Default");
-                        if (defaultLayer != null)
-                        {
-                            int defaultLayerIndex = doc.Layers.Add("Default", System.Drawing.Color.Black);
-                            doc.Layers.SetCurrentLayerIndex(defaultLayerIndex, true);
-                        }
-                        doc.Layers.SetCurrentLayerIndex(defaultLayer.Index, true);
+                        int defaultIndex = doc.Layers.FindName("Default")?.Index
+                            ?? doc.Layers.Add("Default", System.Drawing.Color.Black);
+                        doc.Layers.SetCurrentLayerIndex(defaultIndex, true);
                     }
-
-                    // Delete origin layer and its objects
-                    doc.Layers.Purge(originLayer.Index, true);
+                    if (!doc.Layers.Purge(originLayer.Index, true))
+                        RhinoApp.WriteLine($"Warning: the {originHelper.LayerName} layer could not be deleted");
                 }
-
-                
 
                 return Result.Success;
             }
             catch (Exception ex)
             {
                 RhinoApp.WriteLine($"Failed to execute: {ex.Message}");
-                doc.Views.RedrawEnabled = true;
                 return Result.Failure;
             }
+            finally
+            {
+                doc.Views.RedrawEnabled = true;
+                doc.Views.Redraw();
+            }
         }
 
-        private bool FindObjectByName(RhinoDoc doc, string name, out RhinoObject result)
+        private static bool TryParseCoordinate(string text, out double value)
         {
-            var objects = doc.Objects.FindByUserString("type", "_ORIGIN_POINT_", true);
-            RhinoApp.WriteLine($"Failed to execute: {objects.Length}");
-            if (objects.Length == 0)
-            {
-                result = null;
-                return false;
-            }
-            result = objects[0];
-            return true;
-        }
-
-        private bool TryParseCoordinates(ObjectAttributes textDot, out double easting, out double northing)
-        {
-            easting = 0;
-            northing = 0;
-
-            try
-            {
-                easting = Convert.ToDouble(textDot.GetUserString("E"));
-                northing = Convert.ToDouble(textDot.GetUserString("N"));
-                return true;
-            }
-            catch (Exception ex)
-            {
-                RhinoApp.WriteLine($"Error parsing coordinates: {ex.Message}");
-            }
-
-            return false;
+            // Older versions saved the coordinate using the regional settings of the computer
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
         }
     }
 }

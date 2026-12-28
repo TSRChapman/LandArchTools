@@ -18,6 +18,10 @@ namespace LandArchTools.Commands
         ///<summary>The only instance of this command.</summary>
         public static IsolateLayerCommand Instance { get; private set; }
 
+        // Objects hidden by this command in each open document, so that UnisolateObjLayer
+        // does not show objects that were already hidden
+        internal static readonly Dictionary<uint, HashSet<Guid>> HiddenByIsolate = new Dictionary<uint, HashSet<Guid>>();
+
         ///<returns>The command name as it appears on the Rhino command line.</returns>
         public override string EnglishName => "IsolateObjLayer";
 
@@ -57,12 +61,16 @@ namespace LandArchTools.Commands
                     HiddenObjects = false
                 });
 
+                if (!HiddenByIsolate.TryGetValue(doc.RuntimeSerialNumber, out HashSet<Guid> hiddenIds))
+                    HiddenByIsolate[doc.RuntimeSerialNumber] = hiddenIds = new HashSet<Guid>();
+
                 // Hide objects that are not on the selected layers
                 foreach (var obj in allObjects)
                 {
                     if (obj != null && !selectedLayerIndices.Contains(obj.Attributes.LayerIndex))
                     {
-                        doc.Objects.Hide(obj, true);
+                        if (doc.Objects.Hide(obj, true))
+                            hiddenIds.Add(obj.Id);
                     }
                 }
 

@@ -49,20 +49,27 @@ namespace LandArchTools.Commands
                 // Disable redraw for performance
                 doc.Views.RedrawEnabled = false;
 
+                int skipped = 0;
                 foreach (var objRef in objRefs)
                 {
                     var curve = objRef.Curve();
                     if (curve != null && curve.IsClosed)
                     {
                         var curveList = new System.Collections.Generic.List<Curve> { curve };
-                        var patch = Brep.CreatePatch(curveList, uvDivisions, uvDivisions, 0.01);
+                        var patch = Brep.CreatePatch(curveList, uvDivisions, uvDivisions, doc.ModelAbsoluteTolerance);
 
                         if (patch != null)
                         {
                             doc.Objects.AddBrep(patch);
                         }
                     }
+                    else
+                    {
+                        skipped++;
+                    }
                 }
+                if (skipped > 0)
+                    RhinoApp.WriteLine($"Skipped {skipped} open curves");
 
                 // Re-enable redraw and update display
                 doc.Views.RedrawEnabled = true;

@@ -76,6 +76,7 @@ namespace LandArchTools.Commands
                 }
 
                 // Process each curve
+                int missed = 0;
                 foreach (var curveRef in curveRefs)
                 {
                     var curve = (curveRef.Curve()).ToNurbsCurve();
@@ -90,12 +91,11 @@ namespace LandArchTools.Commands
                     foreach (var point in points)
                     {
                         var pt = point.Location;
-                        Point3d projectedPt = ProjectPoint(pt, targetBrep);
+                        if (!TryProjectPoint(pt, targetBrep, out Point3d projectedPt))
+                            missed++;
 
                         // Create new control point with projected location
-                        var newPoint = new ControlPoint(projectedPt);
-                        newPoint.Weight = point.Weight;
-                        newPoints.Add(newPoint);
+                        newPoints.Add(new ControlPoint(projectedPt, point.Weight));
                     }
 
                     // Create new curve with projected points
@@ -112,25 +112,30 @@ namespace LandArchTools.Commands
                     doc.Objects.AddCurve(newCurve);
                 }
 
+                if (missed > 0)
+                    RhinoApp.WriteLine($"Warning: {missed} control points are not above or below the target and were left at their original level");
+
                 // Clean up if we created a temporary brep
                 if (isMesh)
                 {
                     targetBrep.Dispose();
                 }
 
-                doc.Views.RedrawEnabled = true;
-                doc.Views.Redraw();
                 return Result.Success;
             }
             catch (Exception ex)
             {
                 RhinoApp.WriteLine($"Failed to project curves: {ex.Message}");
-                doc.Views.RedrawEnabled = true;
                 return Result.Failure;
+            }
+            finally
+            {
+                doc.Views.RedrawEnabled = true;
+                doc.Views.Redraw();
             }
         }
 
-        private Point3d ProjectPoint(Point3d point, Brep target)
+        private static bool TryProjectPoint(Point3d point, Brep target, out Point3d projected)
         {
             // Try shooting rays in both directions
             var upRay = new Ray3d(point, Vector3d.ZAxis);
@@ -142,24 +147,20 @@ namespace LandArchTools.Commands
             // Check up direction first
             if (upIntersections != null && upIntersections.Any())
             {
-                return upIntersections.First();
+                projected = upIntersections.First();
+                return true;
             }
 
             // Then check down direction
             if (downIntersections != null && downIntersections.Any())
             {
-                return downIntersections.First();
+                projected = downIntersections.First();
+                return true;
             }
 
-            // If no intersection found, find closest point on target
-            var cp = target.ClosestPoint(point);
-            if (cp.IsValid)
-            {
-                return cp;
-            }
-
-            // Return original point if all else fails
-            return point;
+            // Keep the original point, moving it sideways to the target would change the plan shape
+            projected = point;
+            return false;
         }
     }
 }

@@ -43,40 +43,43 @@ namespace LandArchTools.Commands
         {
             // get camera location
             Point3d cameraPt = doc.Views.ActiveView.ActiveViewport.CameraLocation;
-            cameraPt.Z = 0;
+            int skipped = 0;
 
             foreach (ObjRef surface in surfaces)
             {
                 // get surface object
                 Surface srf = surface.Surface();
                 if (srf == null)
-                    return Result.Failure;
+                {
+                    skipped++;
+                    continue;
+                }
 
-                // reparameterize surface
-                srf.SetDomain(0, new Interval(0, 1));
-                srf.SetDomain(1, new Interval(0, 1));
+                // get midpoint and normal of surface
+                double u = srf.Domain(0).Mid;
+                double v = srf.Domain(1).Mid;
+                Point3d midPt = srf.PointAt(u, v);
+                Vector3d normal = srf.NormalAt(u, v);
 
-                // get midpoint of surface and set Z coordinate to 0
-                var midPt = srf.PointAt(0.5, 0.5);
-                midPt.Z = 0;
-
-                // get normal of surface
-                Vector3d normal = srf.NormalAt(0.5, 0.5);
+                // only the direction in plan matters, horizontal surfaces and those directly
+                // above or below the camera have none
+                Vector3d toCamera = cameraPt - midPt;
                 normal.Z = 0;
+                toCamera.Z = 0;
+                if (normal.Length < 1e-6 || toCamera.Length < 1e-6)
+                {
+                    skipped++;
+                    continue;
+                }
 
-                // get vector from camera to midpoint
-                Vector3d cameraToSurface = midPt - cameraPt;
-
-                // calculate rotation axis using cross product
-                Vector3d rotationAxis = Vector3d.CrossProduct(normal, cameraToSurface);
-
-                // get angle between normal and camera to surface
-                double angle = Vector3d.VectorAngle(normal, cameraToSurface);
-
-                // rotate the surface to face the camera
-                Transform rotation = Transform.Rotation(angle, rotationAxis, midPt);
+                // rotate about the vertical axis so the front of the surface faces the camera
+                double angle = Math.Atan2(toCamera.Y, toCamera.X) - Math.Atan2(normal.Y, normal.X);
+                Transform rotation = Transform.Rotation(angle, Vector3d.ZAxis, midPt);
                 doc.Objects.Transform(surface, rotation, true);
             }
+
+            if (skipped > 0)
+                RhinoApp.WriteLine($"Skipped {skipped} surfaces that cannot be turned towards the camera");
 
             return Result.Success;
         }
